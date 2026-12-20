@@ -2212,3 +2212,11 @@ dialog.sos-dialog::backdrop {
     gap: 5px;
   }
 }
+
+/* SAHAAYA Logo Mark */
+.brand-mark-img {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 10px;
+  box-shadow: 0 3px 10px rgba(16, 42, 67, 0.16);
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import IncidentMap from "./IncidentMap";
 import PortalSwitcher from "./PortalSwitcher";
+import BrandMark from "./BrandMark";
 
 const INCIDENT_STATUSES = [
   "pending",
@@ -538,7 +539,7 @@ function ResponderDashboard({
           href="#responder"
           onClick={() => onSelectView && onSelectView("responder")}
         >
-          <span className="brand-mark">S</span>
+          <BrandMark size={38} />
           <span>SAHAAYA</span>
         </a>
         <div className="account-area">

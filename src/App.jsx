@@ -6,6 +6,7 @@ import CrashDetectionPanel from "./components/CrashDetectionPanel";
 import SosConfirmDialog from "./components/SosConfirmDialog";
 import ToastContainer from "./components/ToastContainer";
 import PortalSwitcher from "./components/PortalSwitcher";
+import BrandMark from "./components/BrandMark";
 import "./App.css";
 
 const ResponderDashboard = lazy(
@@ -807,7 +808,7 @@ async function removeContact(id) {
       <main className="auth-page">
         <div className="auth-card">
           <a className="brand auth-brand" href="#">
-            <span className="brand-mark">S</span>
+            <BrandMark size={38} />
             <span>SAHAAYA</span>
           </a>
 
@@ -979,7 +980,7 @@ async function removeContact(id) {
     <main className="app">
       <header className="topbar">
         <a className="brand" href="#citizen" onClick={() => navigateToView("citizen")}>
-          <span className="brand-mark">S</span>
+          <BrandMark size={38} />
           <span>SAHAAYA</span>
         </a>
         <div className="account-area">
