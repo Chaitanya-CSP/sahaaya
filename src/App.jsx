@@ -3,6 +3,9 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
 import IncidentMap from "./components/IncidentMap";
 import CrashDetectionPanel from "./components/CrashDetectionPanel";
+import SosConfirmDialog from "./components/SosConfirmDialog";
+import ToastContainer from "./components/ToastContainer";
+import PortalSwitcher from "./components/PortalSwitcher";
 import "./App.css";
 
 const ResponderDashboard = lazy(
@@ -52,6 +55,8 @@ function App() {
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
+  const [toasts, setToasts] = useState([]);
 
   const [profile, setProfile] = useState(null);
   const [responderProfile, setResponderProfile] = useState(null);
@@ -269,13 +274,30 @@ function App() {
 
         setResponderProfile(responderRow || null);
 
+        const hashView =
+          typeof window !== "undefined"
+            ? window.location.hash.replace("#", "").toLowerCase()
+            : "";
+
         if (profileRow.role === "admin") {
-          setActiveView("admin");
+          const allowedAdminView =
+            hashView === "citizen" ||
+            hashView === "responder" ||
+            hashView === "admin"
+              ? hashView
+              : "admin";
+          setActiveView(allowedAdminView);
         } else if (
           profileRow.role === "responder" &&
           responderRow?.verified === true
         ) {
-          setActiveView("responder");
+          const allowedResponderView =
+            hashView === "citizen" || hashView === "responder"
+              ? hashView
+              : "responder";
+          setActiveView(allowedResponderView);
+        } else {
+          setActiveView("citizen");
         }
       } else {
         setResponderProfile(null);
@@ -334,14 +356,27 @@ function App() {
     }
   }
 
+  const dismissToast = useCallback((id) => {
+    setToasts((previous) => previous.filter((item) => item.id !== id));
+  }, []);
+
+  const showToast = useCallback((message, type = "info") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setToasts((previous) => [...previous.slice(-3), { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((previous) => previous.filter((item) => item.id !== id));
+    }, 4000);
+  }, []);
+
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
-      alert(error.message);
+      showToast("Logout failed: " + error.message, "error");
     } else {
       setStatus("You're safe. No active emergency.");
       setSosActive(false);
+      setSosDialogOpen(false);
       setActiveIncidentId(null);
       setActiveIncidentStatus("none");
       setActiveIncidentCoords(null);
@@ -356,6 +391,7 @@ function App() {
       setProfile(null);
       setResponderProfile(null);
       setActiveView("citizen");
+      showToast("Signed out securely.", "info");
     }
   }
 
@@ -444,41 +480,54 @@ function App() {
       setLocation(
         `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
       );
+      showToast(
+        coords.accuracy !== null
+          ? `Location captured (±${coords.accuracy} m).`
+          : "Location captured.",
+        "success"
+      );
     } catch (error) {
       setLocationCoords(null);
       setLocation("Location not captured");
       setLocationError(error.message);
+      showToast("Unable to capture location.", "error");
     } finally {
       setLocationLoading(false);
     }
   }
 
-  async function activateSOS() {
+  function activateSOS() {
+    if (incidentLoading) return;
+    setSosDialogOpen(true);
+  }
+
+  async function confirmSOS({ includeGps, description }) {
     if (incidentLoading) return;
 
-    const confirmed = window.confirm(
-      "DEMO ONLY: No emergency services or contacts will be notified. If you allow browser location permission, your GPS coordinates and accuracy will be saved with this simulated incident. Create a simulated incident?"
-    );
-
-    if (!confirmed) return;
-
+    setSosDialogOpen(false);
     setIncidentLoading(true);
     setIncidentError("");
     setLocationError("");
-    setStatus("Getting your GPS location and creating demo incident...");
+    setStatus(
+      includeGps
+        ? "Getting your GPS location and creating demo incident..."
+        : "Creating demo incident without GPS..."
+    );
 
     let coords = null;
 
-    try {
-      coords = await getCurrentLocation();
-      setLocationCoords(coords);
-      setLocation(
-        `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-      );
-    } catch (geoError) {
-      setLocationCoords(null);
-      setLocation("Location not captured");
-      setLocationError(geoError.message);
+    if (includeGps) {
+      try {
+        coords = await getCurrentLocation();
+        setLocationCoords(coords);
+        setLocation(
+          `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+        );
+      } catch (geoError) {
+        setLocationCoords(null);
+        setLocation("Location not captured");
+        setLocationError(geoError.message);
+      }
     }
 
     const { data, error } = await supabase
@@ -487,7 +536,7 @@ function App() {
         user_id: user.id,
         status: "pending",
         source: "manual",
-        description: "Citizen activated a simulated SOS alert.",
+        description: description || "Citizen activated a simulated SOS alert.",
         latitude: coords ? coords.latitude : null,
         longitude: coords ? coords.longitude : null,
         location_accuracy: coords ? coords.accuracy : null,
@@ -500,6 +549,7 @@ function App() {
     if (error) {
       setIncidentError("Unable to create demo incident: " + error.message);
       setStatus("Submission failed. No incident was recorded.");
+      showToast("Demo incident submission failed.", "error");
       return;
     }
 
@@ -527,6 +577,10 @@ function App() {
       hasSavedCoords
         ? "Demo incident created with GPS coordinates. Awaiting simulated response. No real alert has been sent."
         : "Demo incident created WITHOUT GPS coordinates. Awaiting simulated response. No real alert has been sent."
+    );
+    showToast(
+      `Demo incident ${String(data.id).slice(0, 8)} created.`,
+      "success"
     );
   }
 
@@ -589,10 +643,21 @@ function App() {
         setStatus("Demo SOS cancelled. No real alert was sent.");
       }
     }
+    showToast("Demo incident cancelled.", "info");
   }
 
   async function cancelSOS() {
     await cancelIncidentById(activeIncidentId);
+  }
+
+  async function copyCoordinates(latitude, longitude) {
+    const text = `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`Copied coordinates: ${text}`, "success");
+    } catch {
+      showToast("Unable to copy automatically. Please copy manually.", "error");
+    }
   }
 
   function hasCoordinates(incident) {
@@ -620,7 +685,7 @@ async function addContact(event) {
   setContactError("");
 
   if (!contactName.trim() || !/^[0-9]{10}$/.test(contactPhone)) {
-    alert("Enter a name and a valid 10-digit phone number.");
+    setContactError("Enter a name and a valid 10-digit phone number.");
     return;
   }
 
@@ -636,12 +701,14 @@ async function addContact(event) {
 
   if (error) {
     setContactError(error.message);
+    showToast("Unable to add contact.", "error");
     return;
   }
 
   setContacts((previous) => [...previous, data]);
   setContactName("");
   setContactPhone("");
+  showToast(`Added ${data.name} to trusted contacts.`, "success");
 }
 
 
@@ -696,6 +763,7 @@ async function saveEditContact(event) {
     previous.map((contact) => (contact.id === data.id ? data : contact))
   );
   cancelEditContact();
+  showToast(`Updated ${data.name}.`, "success");
 }
 
 async function removeContact(id) {
@@ -709,6 +777,7 @@ async function removeContact(id) {
 
   if (error) {
     setContactError(error.message);
+    showToast("Unable to remove contact.", "error");
     return;
   }
 
@@ -719,6 +788,7 @@ async function removeContact(id) {
   setContacts((previous) =>
     previous.filter((contact) => contact.id !== id)
   );
+  showToast("Trusted contact removed.", "info");
 }
 
   if (authLoading) {
@@ -848,6 +918,15 @@ async function removeContact(id) {
   const isPendingResponder =
     profile?.role === "responder" && responderProfile?.verified !== true;
 
+  function navigateToView(viewId) {
+    if (viewId === "admin" && !isAdmin) return;
+    if (viewId === "responder" && !canAccessResponderConsole) return;
+    setActiveView(viewId);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `#${viewId}`);
+    }
+  }
+
   if (isAdmin && activeView === "admin") {
     return (
       <Suspense
@@ -863,8 +942,9 @@ async function removeContact(id) {
         <AdminDashboard
           user={user}
           profile={profile}
-          onSwitchToCitizen={() => setActiveView("citizen")}
-          onSwitchToResponder={() => setActiveView("responder")}
+          onSelectView={navigateToView}
+          onSwitchToCitizen={() => navigateToView("citizen")}
+          onSwitchToResponder={() => navigateToView("responder")}
           onLogout={handleLogout}
         />
       </Suspense>
@@ -888,8 +968,7 @@ async function removeContact(id) {
           profile={profile}
           responderProfile={responderProfile}
           onResponderProfileUpdate={setResponderProfile}
-          onSwitchToCitizen={() => setActiveView("citizen")}
-          onSwitchToAdmin={() => setActiveView("admin")}
+          onSelectView={navigateToView}
           onLogout={handleLogout}
         />
       </Suspense>
@@ -899,35 +978,33 @@ async function removeContact(id) {
   return (
     <main className="app">
       <header className="topbar">
-        <a className="brand" href="#">
+        <a className="brand" href="#citizen" onClick={() => navigateToView("citizen")}>
           <span className="brand-mark">S</span>
           <span>SAHAAYA</span>
         </a>
         <div className="account-area">
-          <span className="top-label">EMERGENCY ASSISTANCE</span>
-          {isAdmin && (
-            <button
-              type="button"
-              className="logout-button secondary-nav-button"
-              onClick={() => setActiveView("admin")}
-            >
-              Admin console
-            </button>
-          )}
-          {canAccessResponderConsole && (
-            <button
-              type="button"
-              className="logout-button secondary-nav-button"
-              onClick={() => setActiveView("responder")}
-            >
-              Responder console
-            </button>
-          )}
+          <span
+            className={`network-pill ${isOnline ? "online" : "offline"}`}
+            title={isOnline ? "Connected to network" : "You are offline"}
+          >
+            <span className="network-dot" aria-hidden="true" />
+            {isOnline ? "Online" : "Offline"}
+          </span>
+          <span className="role-pill">
+            {isAdmin ? "Admin" : isVerifiedResponder ? "Responder" : "Citizen"}
+          </span>
           <button className="logout-button" onClick={handleLogout}>
             Log out
           </button>
         </div>
       </header>
+
+      <PortalSwitcher
+        activeView="citizen"
+        canAccessResponder={canAccessResponderConsole}
+        canAccessAdmin={isAdmin}
+        onSelectView={navigateToView}
+      />
 
       {!isOnline && (
         <div className="offline-banner" role="alert">
@@ -961,26 +1038,53 @@ async function removeContact(id) {
         </p>
 
         <div className="sos-area">
-          <button
-            className={`sos-button ${sosActive ? "active" : ""}`}
-            onClick={sosActive ? cancelSOS : activateSOS}
-            disabled={incidentLoading}
-          >
-            <span className="sos-icon">!</span>
-            <strong>
-  {incidentLoading
-    ? "PLEASE WAIT..."
-    : sosActive
-      ? "CANCEL DEMO"
-      : "SOS"}
-</strong>
-            <small>
-              {sosActive ? "Tap to cancel" : "Tap for emergency help"}
-            </small>
-          </button>
+          <div className={`sos-ring-wrap ${sosActive ? "active" : ""}`}>
+            <button
+              className={`sos-button ${sosActive ? "active" : ""}`}
+              onClick={sosActive ? cancelSOS : activateSOS}
+              disabled={incidentLoading}
+            >
+              <span className="sos-icon">!</span>
+              <strong>
+                {incidentLoading
+                  ? "WAIT..."
+                  : sosActive
+                    ? "CANCEL"
+                    : "SOS"}
+              </strong>
+              <small>
+                {sosActive ? "Tap to cancel demo" : "Tap for demo alert"}
+              </small>
+            </button>
+          </div>
           <p className="sos-note">
-            Please use SOS only when you need emergency assistance.
+            Safe demo mode: pressing SOS opens a confirmation dialog before
+            saving any record.
           </p>
+        </div>
+
+        <div className="how-it-works" aria-label="How SOS works">
+          <div className="how-step">
+            <span className="how-step-num">1</span>
+            <div>
+              <strong>Confirm alert</strong>
+              <p>Review what happens before sending</p>
+            </div>
+          </div>
+          <div className="how-step">
+            <span className="how-step-num">2</span>
+            <div>
+              <strong>Consent-based GPS</strong>
+              <p>Attach coordinates &amp; accuracy</p>
+            </div>
+          </div>
+          <div className="how-step">
+            <span className="how-step-num">3</span>
+            <div>
+              <strong>Track status</strong>
+              <p>Follow or cancel your demo report</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1049,13 +1153,29 @@ async function removeContact(id) {
               {locationError}
             </p>
           )}
-          <button
-            className="text-button"
-            onClick={shareLocation}
-            disabled={locationLoading || incidentLoading}
-          >
-            {locationLoading ? "Getting location..." : "Share my location →"}
-          </button>
+          <div className="location-actions">
+            <button
+              className="text-button"
+              onClick={shareLocation}
+              disabled={locationLoading || incidentLoading}
+            >
+              {locationLoading ? "Getting location..." : "Share my location →"}
+            </button>
+            {locationCoords && (
+              <button
+                type="button"
+                className="copy-coords-button"
+                onClick={() =>
+                  copyCoordinates(
+                    locationCoords.latitude,
+                    locationCoords.longitude
+                  )
+                }
+              >
+                Copy coords
+              </button>
+            )}
+          </div>
         </article>
 
         <article className="info-card">
@@ -1282,17 +1402,31 @@ async function removeContact(id) {
 
                       <div className="history-actions">
                         {coordsAvailable && (
-                          <a
-                            className="map-link"
-                            href={getOpenStreetMapUrl(
-                              incident.latitude,
-                              incident.longitude
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Open in OpenStreetMap →
-                          </a>
+                          <>
+                            <a
+                              className="map-link"
+                              href={getOpenStreetMapUrl(
+                                incident.latitude,
+                                incident.longitude
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Open in OpenStreetMap →
+                            </a>
+                            <button
+                              type="button"
+                              className="copy-coords-button"
+                              onClick={() =>
+                                copyCoordinates(
+                                  incident.latitude,
+                                  incident.longitude
+                                )
+                              }
+                            >
+                              Copy coords
+                            </button>
+                          </>
                         )}
 
                         {incident.status === "pending" && (
@@ -1333,6 +1467,15 @@ async function removeContact(id) {
           Technology may detect an emergency. Humanity makes the difference.
         </span>
       </footer>
+
+      <SosConfirmDialog
+        open={sosDialogOpen}
+        loading={incidentLoading}
+        onCancel={() => setSosDialogOpen(false)}
+        onConfirm={confirmSOS}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </main>
   );
 }

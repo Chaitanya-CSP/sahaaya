@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import IncidentMap from "./IncidentMap";
+import PortalSwitcher from "./PortalSwitcher";
 
 const INCIDENT_STATUSES = [
   "pending",
@@ -44,8 +45,7 @@ function ResponderDashboard({
   profile,
   responderProfile,
   onResponderProfileUpdate,
-  onSwitchToCitizen,
-  onSwitchToAdmin,
+  onSelectView,
   onLogout,
 }) {
   const [incidents, setIncidents] = useState([]);
@@ -533,35 +533,30 @@ function ResponderDashboard({
   return (
     <main className="app responder-app">
       <header className="topbar">
-        <a className="brand" href="#">
+        <a
+          className="brand"
+          href="#responder"
+          onClick={() => onSelectView && onSelectView("responder")}
+        >
           <span className="brand-mark">S</span>
           <span>SAHAAYA</span>
         </a>
         <div className="account-area">
-          <span className="top-label">
-            {isAdmin ? "ADMIN CONSOLE" : "RESPONDER CONSOLE"}
+          <span className="role-pill">
+            {isAdmin ? "Admin" : "Responder"}
           </span>
-          {isAdmin && onSwitchToAdmin && (
-            <button
-              type="button"
-              className="logout-button secondary-nav-button"
-              onClick={onSwitchToAdmin}
-            >
-              Admin console
-            </button>
-          )}
-          <button
-            type="button"
-            className="logout-button secondary-nav-button"
-            onClick={onSwitchToCitizen}
-          >
-            Citizen view
-          </button>
           <button type="button" className="logout-button" onClick={onLogout}>
             Log out
           </button>
         </div>
       </header>
+
+      <PortalSwitcher
+        activeView="responder"
+        canAccessResponder
+        canAccessAdmin={isAdmin}
+        onSelectView={onSelectView}
+      />
 
       <section className="responder-hero">
         <div>

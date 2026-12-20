@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
+import PortalSwitcher from "./PortalSwitcher";
 
 const ADMIN_TABS = [
   { id: "overview", label: "Overview" },
@@ -68,7 +69,7 @@ function hasCoordinates(incident) {
 function AdminDashboard({
   user,
   profile,
-  onSwitchToCitizen,
+  onSelectView,
   onSwitchToResponder,
   onLogout,
 }) {
@@ -426,31 +427,28 @@ function AdminDashboard({
   return (
     <main className="app responder-app">
       <header className="topbar">
-        <a className="brand" href="#">
+        <a
+          className="brand"
+          href="#admin"
+          onClick={() => onSelectView && onSelectView("admin")}
+        >
           <span className="brand-mark">S</span>
           <span>SAHAAYA</span>
         </a>
         <div className="account-area admin-topbar-actions">
-          <span className="top-label">ADMIN CONSOLE</span>
-          <button
-            type="button"
-            className="logout-button secondary-nav-button"
-            onClick={onSwitchToResponder}
-          >
-            Responder console
-          </button>
-          <button
-            type="button"
-            className="logout-button secondary-nav-button"
-            onClick={onSwitchToCitizen}
-          >
-            Citizen view
-          </button>
+          <span className="role-pill">Admin</span>
           <button type="button" className="logout-button" onClick={onLogout}>
             Log out
           </button>
         </div>
       </header>
+
+      <PortalSwitcher
+        activeView="admin"
+        canAccessResponder
+        canAccessAdmin
+        onSelectView={onSelectView}
+      />
 
       <section className="responder-hero">
         <div>
