@@ -2,6 +2,14 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
+function toValidCoord(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function IncidentMap({
   latitude,
   longitude,
@@ -14,8 +22,10 @@ function IncidentMap({
   const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
 
-  const hasValidCoords =
-    Number.isFinite(latitude) && Number.isFinite(longitude);
+  const lat = toValidCoord(latitude);
+  const lng = toValidCoord(longitude);
+  const acc = toValidCoord(accuracy);
+  const hasValidCoords = lat !== null && lng !== null;
 
   useEffect(() => {
     if (!hasValidCoords || !containerRef.current) {
@@ -23,7 +33,7 @@ function IncidentMap({
     }
 
     const map = L.map(containerRef.current, {
-      center: [latitude, longitude],
+      center: [lat, lng],
       zoom: 16,
       scrollWheelZoom: false,
     });
@@ -41,7 +51,7 @@ function IncidentMap({
 
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
-    }, 60);
+    }, 80);
 
     return () => {
       window.clearTimeout(resizeTimer);
@@ -64,9 +74,9 @@ function IncidentMap({
 
     layerGroup.clearLayers();
 
-    if (Number.isFinite(accuracy) && accuracy > 0) {
-      L.circle([latitude, longitude], {
-        radius: accuracy,
+    if (acc !== null && acc > 0) {
+      L.circle([lat, lng], {
+        radius: acc,
         color,
         fillColor: color,
         fillOpacity: 0.14,
@@ -76,11 +86,9 @@ function IncidentMap({
 
     const popupContent = document.createElement("span");
     popupContent.textContent =
-      Number.isFinite(accuracy) && accuracy > 0
-        ? `${label} (±${Math.round(accuracy)} m)`
-        : label;
+      acc !== null && acc > 0 ? `${label} (±${Math.round(acc)} m)` : label;
 
-    L.circleMarker([latitude, longitude], {
+    L.circleMarker([lat, lng], {
       radius: 8,
       color: "#ffffff",
       weight: 3,
@@ -90,8 +98,11 @@ function IncidentMap({
       .bindPopup(popupContent)
       .addTo(layerGroup);
 
-    map.setView([latitude, longitude], 16, { animate: false });
-  }, [hasValidCoords, latitude, longitude, accuracy, label, variant]);
+    map.setView([lat, lng], 16, { animate: false });
+    window.setTimeout(() => {
+      map.invalidateSize();
+    }, 60);
+  }, [hasValidCoords, lat, lng, acc, label, variant]);
 
   if (!hasValidCoords) {
     return (

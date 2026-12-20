@@ -397,48 +397,86 @@ function App() {
   }
 
   const getCurrentLocation = useCallback(() => {
+    function requestPosition(options) {
+      return new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            const { latitude, longitude, accuracy } = position.coords;
+            resolve({
+              latitude,
+              longitude,
+              accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+            });
+          },
+          (error) => reject(error),
+          options
+        );
+      });
+    }
+
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
         reject(new Error("Location is not supported by this browser."));
         return;
       }
 
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const { latitude, longitude, accuracy } = position.coords;
-          resolve({
-            latitude,
-            longitude,
-            accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
-          });
-        },
-        (error) => {
-          if (error.code === error.PERMISSION_DENIED) {
+      requestPosition({
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 15000,
+      })
+        .then(resolve)
+        .catch((firstError) => {
+          // If the user explicitly denied permission, do not retry.
+          if (firstError && firstError.code === firstError.PERMISSION_DENIED) {
             reject(
               new Error(
                 "Location permission was denied. Allow location access in your browser settings to include GPS."
               )
             );
-          } else if (error.code === error.POSITION_UNAVAILABLE) {
-            reject(new Error("Your current position is unavailable right now."));
-          } else if (error.code === error.TIMEOUT) {
-            reject(
-              new Error(
-                "Location request timed out. Please try again in an open area."
-              )
-            );
-          } else {
-            reject(
-              new Error("Unable to get location. Check browser permission.")
-            );
+            return;
           }
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 0,
-        }
-      );
+
+          // Fallback to standard network/Wi-Fi positioning (works much better indoors).
+          requestPosition({
+            enableHighAccuracy: false,
+            timeout: 10000,
+            maximumAge: 60000,
+          })
+            .then(resolve)
+            .catch((fallbackError) => {
+              if (
+                fallbackError &&
+                fallbackError.code === fallbackError.PERMISSION_DENIED
+              ) {
+                reject(
+                  new Error(
+                    "Location permission was denied. Allow location access in your browser settings to include GPS."
+                  )
+                );
+              } else if (
+                fallbackError &&
+                fallbackError.code === fallbackError.POSITION_UNAVAILABLE
+              ) {
+                reject(
+                  new Error("Your current position is unavailable right now.")
+                );
+              } else if (
+                fallbackError &&
+                fallbackError.code === fallbackError.TIMEOUT
+              ) {
+                reject(
+                  new Error(
+                    "Location request timed out. Turn on device GPS/Location Services and try again."
+                  )
+                );
+              } else {
+                reject(
+                  new Error("Unable to get location. Check browser permission.")
+                );
+              }
+            });
+        });
     });
   }, []);
 
@@ -516,6 +554,7 @@ function App() {
     );
 
     let coords = null;
+    let usedCachedCoords = false;
 
     if (includeGps) {
       try {
@@ -525,9 +564,19 @@ function App() {
           `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
         );
       } catch (geoError) {
-        setLocationCoords(null);
-        setLocation("Location not captured");
-        setLocationError(geoError.message);
+        if (locationCoords) {
+          coords = locationCoords;
+          usedCachedCoords = true;
+          setLocationError(
+            "Using your last captured GPS location because a fresh fix failed: " +
+              geoError.message
+          );
+        } else {
+          setLocationCoords(null);
+          setLocation("Location not captured");
+          setLocationError(geoError.message);
+          showToast("GPS could not be captured for this demo SOS.", "error");
+        }
       }
     }
 
@@ -565,9 +614,13 @@ function App() {
     setActiveIncidentCoords(
       hasSavedCoords
         ? {
-            latitude: data.latitude,
-            longitude: data.longitude,
-            accuracy: data.location_accuracy,
+            latitude: Number(data.latitude),
+            longitude: Number(data.longitude),
+            accuracy:
+              data.location_accuracy !== null &&
+              data.location_accuracy !== undefined
+                ? Number(data.location_accuracy)
+                : null,
           }
         : null
     );
@@ -576,7 +629,9 @@ function App() {
     setSosActive(true);
     setStatus(
       hasSavedCoords
-        ? "Demo incident created with GPS coordinates. Awaiting simulated response. No real alert has been sent."
+        ? usedCachedCoords
+          ? "Demo incident created with your last captured GPS coordinates. Awaiting simulated response. No real alert has been sent."
+          : "Demo incident created with GPS coordinates. Awaiting simulated response. No real alert has been sent."
         : "Demo incident created WITHOUT GPS coordinates. Awaiting simulated response. No real alert has been sent."
     );
     showToast(
